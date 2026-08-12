@@ -1,119 +1,431 @@
-# Customer Churn Prediction
+# Bank Customer Churn Prediction Using Machine Learning
 
-Predicting which bank customers are likely to churn (close their account) using classic ML models, SMOTE class balancing, and Optuna hyperparameter tuning.
+## Project Overview
 
-## Overview
+This project builds a machine learning pipeline to predict whether a
+bank customer will churn (`Exited = 1`) or remain with the bank
+(`Exited = 0`).
 
-This project uses the [Churn Modelling dataset](https://www.kaggle.com/datasets/shrutimechlearn/churn-modelling) (10,000 bank customers) to build and compare several classifiers that predict `Exited` — whether a customer left the bank. The workflow is split into two notebooks: one for EDA/feature engineering and one for preprocessing, model training, tuning, and evaluation.
-
-## Project Structure
-
-```
-.
-├── Churn_Modelling.csv                  # Raw dataset (10,000 rows, 14 columns)
-├── EDA___Preprocessing.ipynb            # Exploratory analysis + feature engineering
-├── Processed_Churn_Modelling.csv        # Output of the EDA notebook (11 cols after cleaning + 3 engineered features)
-├── Preprocessing_Training_models.ipynb  # Model training, tuning, and evaluation
-└── README.md
-```
+The project covers exploratory data analysis (EDA), data preprocessing,
+feature engineering, outlier treatment, class-imbalance handling with
+SMOTE, hyperparameter optimization with Optuna, model training,
+probability-threshold optimization, and final model selection using
+out-of-fold (OOF) ROC-AUC.
 
 ## Dataset
 
-Each row represents a bank customer, with features such as:
+The original dataset contains **10,000 customer records and 14
+columns**.
 
-| Column | Description |
-|---|---|
-| `CreditScore` | Customer's credit score |
-| `Geography` | Country (France / Germany / Spain) |
-| `Gender` | Male / Female |
-| `Age` | Customer age |
-| `Tenure` | Years as a customer |
-| `Balance` | Account balance |
-| `NumOfProducts` | Number of bank products used |
-| `HasCrCard` | Whether the customer has a credit card |
-| `IsActiveMember` | Whether the customer is an active member |
-| `EstimatedSalary` | Customer's estimated salary |
-| `Exited` | **Target** — 1 if the customer churned, 0 if retained |
+### Original Features
 
-`RowNumber`, `CustomerId`, and `Surname` are dropped early on since they carry no predictive signal.
+  Feature             Description
+  ------------------- ------------------------------------------
+  `RowNumber`         Row identifier
+  `CustomerId`        Customer identifier
+  `Surname`           Customer surname
+  `CreditScore`       Customer credit score
+  `Geography`         Customer's country
+  `Gender`            Customer gender
+  `Age`               Customer age
+  `Tenure`            Number of years with the bank
+  `Balance`           Customer account balance
+  `NumOfProducts`     Number of bank products used
+  `HasCrCard`         Whether the customer has a credit card
+  `IsActiveMember`    Whether the customer is an active member
+  `EstimatedSalary`   Estimated customer salary
+  `Exited`            Target variable indicating churn
 
-The target is imbalanced: ~79.6% retained vs. ~20.4% churned.
+`Exited` is the target variable: - `0` = Retained - `1` = Exited /
+Churned
 
-## Notebook 1 — `EDA___Preprocessing.ipynb`
+## Exploratory Data Analysis
 
-1. Loads the raw CSV and checks shape, missing values, duplicates, and data types.
-2. Drops identifier columns (`RowNumber`, `CustomerId`, `Surname`).
-3. Visualizes churn distribution and its relationship with categorical features (Geography, Gender, HasCrCard, IsActiveMember) and continuous features (CreditScore, Age, Tenure, Balance, etc.) via count plots and box plots.
-4. Engineers three new features:
-   - **`BalanceSalaryRatio`** — account balance relative to estimated salary
-   - **`TenureByAge`** — tenure relative to age (a loyalty proxy)
-   - **`CreditScoreGivenAge`** — credit score normalized by age
-5. Detects outliers using the IQR method and handles them via **winsorization** (capping values at the lower/upper IQR bounds) rather than removing rows.
-6. Saves the cleaned, feature-engineered dataset to `Processed_Churn_Modelling.csv`.
+The EDA includes: - Checking dataset dimensions and data types -
+Checking missing values - Checking unique values - Checking duplicate
+records - Examining the target-class distribution - Visualizing
+categorical variables against `Exited` - Using boxplots to compare
+numerical variables across churn classes - Inspecting potential
+numerical outliers using the IQR method
 
-**Key EDA findings:**
-- Germany and female customers show relatively higher churn.
-- Inactive members churn more than active members; credit card ownership has little effect.
-- Older customers and those with a higher balance-to-salary ratio are more likely to churn.
+The target variable is imbalanced, with approximately **79.6% retained
+customers and 20.4% exited customers**. Therefore, accuracy alone is not
+sufficient for evaluating model performance.
 
-## Notebook 2 — `Preprocessing_Training_models.ipynb`
+The EDA indicated that: - Germany and female customers show relatively
+higher churn. - Inactive members have a noticeably higher proportion of
+exits. - Age shows a noticeable relationship with churn. - Churned
+customers tend to have slightly higher balances. - Credit score, tenure,
+number of products, and estimated salary show more overlap between
+retained and exited customers.
 
-1. Loads `Processed_Churn_Modelling.csv` and splits into an 80/20 stratified train/test set (`RANDOM_STATE = 42` for reproducibility).
-2. Builds a preprocessing pipeline: one-hot encoding for `Geography`/`Gender`, standard scaling for numerical features.
-3. Uses **SMOTE** (inside an imbalanced-learn `Pipeline`) to oversample the minority (churned) class during training only.
-4. Tunes hyperparameters for four models with **Optuna** (TPE sampler + median pruning, 5-fold stratified CV, ROC-AUC objective):
-   - Logistic Regression
-   - Decision Tree
-   - Random Forest
-   - XGBoost
-5. Combines all four into a soft-voting **Voting Classifier**.
-6. Finds the optimal classification threshold per model using out-of-fold F1-score (instead of the default 0.5 cutoff).
-7. Selects the final model based on **out-of-fold ROC-AUC on the training set only** (test set is never used for model selection, to avoid leakage).
-8. Evaluates the selected model on the held-out test set: accuracy, precision, recall, F1, ROC-AUC, average precision, confusion matrix, ROC curve, and precision-recall curve.
+## Data Preprocessing
 
-## Results
+The following identifier/non-predictive columns were removed:
 
-Ranked by ROC-AUC:
+-   `RowNumber`
+-   `CustomerId`
+-   `Surname`
 
-| Model | ROC-AUC |
-|---|---|
-| Voting Classifier | 0.863 |
-| Random Forest | 0.853 |
-| Decision Tree | 0.840 |
-| XGBoost | 0.834 |
-| Logistic Regression | 0.782 |
+The categorical features used for preprocessing are: - `Geography` -
+`Gender`
 
-The **Voting Classifier** achieved the best ROC-AUC and was selected as the final model. On the test set it correctly classified 1,409 retained and 277 churned customers, with 184 false positives and 130 false negatives. At the optimal F1 threshold (~0.43), the model reaches an F1-score of about 0.62; precision drops to ~0.21 as recall approaches 1.0, reflecting the expected precision-recall trade-off on an imbalanced problem.
+The remaining features are treated as numerical features.
 
-## Requirements
+### Encoding
 
+Categorical variables are transformed using `OneHotEncoder` with:
+
+-   `handle_unknown="ignore"`
+-   `drop="first"` for Logistic Regression
+-   No category dropping for the other model pipelines
+
+### Scaling
+
+Numerical variables are standardized using `StandardScaler`.
+
+### Outlier Treatment
+
+Potential outliers were identified using the Interquartile Range (IQR)
+rule:
+
+-   Lower bound = `Q1 - 1.5 × IQR`
+-   Upper bound = `Q3 + 1.5 × IQR`
+
+Instead of deleting observations, numerical values were capped at these
+bounds. The target variable `Exited` was excluded from outlier
+treatment.
+
+## Feature Engineering
+
+Three additional features were created:
+
+### 1. BalanceSalaryRatio
+
+``` text
+BalanceSalaryRatio = Balance / EstimatedSalary
 ```
-pandas
-numpy
-matplotlib
-seaborn
-scikit-learn
-imbalanced-learn
-xgboost
-optuna
+
+This represents the customer's balance relative to estimated salary.
+
+### 2. TenureByAge
+
+``` text
+TenureByAge = Tenure / Age
 ```
 
-Install with:
-```bash
-pip install pandas numpy matplotlib seaborn scikit-learn imbalanced-learn xgboost optuna
+This represents tenure relative to customer age.
+
+### 3. CreditScoreGivenAge
+
+``` text
+CreditScoreGivenAge = CreditScore / Age
 ```
 
-## Usage
+This provides a credit-score-to-age ratio.
 
-Run the notebooks in order:
+The processed dataset contains **10,000 rows and 14 columns**, including
+these three engineered features.
 
-```bash
-jupyter notebook "EDA___Preprocessing.ipynb"                  # generates Processed_Churn_Modelling.csv
-jupyter notebook "Preprocessing_Training_models.ipynb"        # trains, tunes, and evaluates models
+## Handling Class Imbalance
+
+The training data contains a smaller proportion of churned customers. To
+address this imbalance, **SMOTE (Synthetic Minority Over-sampling
+Technique)** is applied inside each model pipeline.
+
+SMOTE is applied only to the training folds/data through the pipeline,
+preventing the test set from being artificially balanced.
+
+## Train-Test Split
+
+The data is split into:
+
+-   **80% training data**
+-   **20% test data**
+
+`random_state=42` is used for reproducibility, and `stratify=y`
+preserves the target-class proportions in both sets.
+
+The test set contains **2,000 observations**.
+
+## Model Development
+
+Five classification approaches were evaluated:
+
+1.  Logistic Regression
+2.  Decision Tree
+3.  Random Forest
+4.  XGBoost
+5.  Soft Voting Classifier
+
+Each model uses preprocessing and SMOTE within an `imblearn` pipeline.
+
+## Hyperparameter Optimization
+
+**Optuna** is used for hyperparameter optimization.
+
+The optimization uses: - TPE sampler - Median pruner - 5-fold
+`StratifiedKFold` cross-validation - ROC-AUC as the optimization
+objective - `random_state=42`
+
+### Logistic Regression
+
+Best configuration:
+
+``` text
+solver_penalty = saga_l1
+C = 0.018913128492468394
 ```
 
-## Notes on Methodology
+Best CV ROC-AUC:
 
-- **SMOTE is applied only within the training folds/set**, never to validation or test data, to avoid inflating performance metrics with synthetic leakage.
-- **Model selection uses out-of-fold predictions from the training set**, not test-set performance, keeping the test set as a truly unseen final check.
-- **Classification thresholds are tuned per model** via F1-score on OOF predictions rather than using the default 0.5, since the target is imbalanced.
+``` text
+0.7738
+```
+
+### Decision Tree
+
+Best configuration:
+
+``` text
+max_depth = 7
+min_samples_split = 10
+min_samples_leaf = 36
+criterion = gini
+max_features = None
+```
+
+Best CV ROC-AUC:
+
+``` text
+0.8380
+```
+
+### Random Forest
+
+Best configuration:
+
+``` text
+n_estimators = 400
+max_depth = 25
+min_samples_split = 13
+min_samples_leaf = 12
+max_features = sqrt
+criterion = entropy
+```
+
+Best CV ROC-AUC:
+
+``` text
+0.8537
+```
+
+### XGBoost
+
+Best configuration:
+
+``` text
+n_estimators = 250
+max_depth = 5
+learning_rate = 0.0327818765
+subsample = 0.5697469303
+colsample_bytree = 0.6460723243
+min_child_weight = 6
+gamma = 2.2803499211
+reg_alpha = 0.1165691561
+reg_lambda = 6.267062696e-07
+tree_method = hist
+```
+
+Best CV ROC-AUC:
+
+``` text
+0.8625
+```
+
+## Threshold Optimization
+
+Instead of automatically using a probability threshold of `0.50`,
+thresholds from **0.05 to 0.95** were evaluated.
+
+Out-of-fold predictions from the training data were used to select the
+threshold that maximized F1-score.
+
+  Model                   Optimal Threshold   OOF F1
+  --------------------- ------------------- --------
+  Logistic Regression                  0.57   0.5062
+  Decision Tree                        0.63   0.5919
+  Random Forest                        0.49   0.6122
+  XGBoost                              0.43   0.6260
+  Voting Classifier                    0.54   0.6241
+
+## Model Selection
+
+The final model was selected using **OOF ROC-AUC from the training data
+only**, rather than selecting a model based on test-set performance.
+
+  Model                   OOF ROC-AUC   OOF Average Precision   Threshold
+  --------------------- ------------- ----------------------- -----------
+  XGBoost                      0.8619                  0.6916        0.43
+  Voting Classifier            0.8566                  0.6699        0.54
+  Random Forest                0.8532                  0.6538        0.49
+  Decision Tree                0.8383                  0.6402        0.63
+  Logistic Regression          0.7734                  0.5000        0.57
+
+Based on OOF ROC-AUC, **XGBoost** was selected as the final model.
+
+## Final Test Results
+
+The final XGBoost model was evaluated on the unseen test set using the
+optimized threshold of **0.43**.
+
+  Metric                XGBoost
+  ------------------- ---------
+  Accuracy               0.8430
+  Precision              0.6009
+  Recall                 0.6806
+  F1 Score               0.6382
+  ROC-AUC                0.8640
+  Average Precision      0.7106
+
+### Confusion Matrix
+
+``` text
+[[1409, 184],
+ [ 130, 277]]
+```
+
+Interpretation:
+
+-   1,409 retained customers were correctly classified as retained.
+-   277 exited customers were correctly classified as exited.
+-   184 retained customers were incorrectly classified as exited.
+-   130 exited customers were incorrectly classified as retained.
+
+## Final Model Comparison
+
+  -----------------------------------------------------------------------------------------
+  Model          Threshold   Accuracy   Precision    Recall        F1   ROC-AUC        Avg.
+                                                                                  Precision
+  ------------ ----------- ---------- ----------- --------- --------- --------- -----------
+  Logistic            0.57     0.7590      0.4339    0.6044    0.5051    0.7823      0.5054
+  Regression                                                                    
+
+  Decision            0.63     0.8400      0.6107    0.5897    0.6000    0.8403      0.6512
+  Tree                                                                          
+
+  Random              0.49     0.8365      0.5877    0.6585    0.6211    0.8526      0.6656
+  Forest                                                                        
+
+  XGBoost             0.43     0.8430      0.6009    0.6806    0.6382    0.8640      0.7106
+
+  Voting              0.54     0.8420      0.6086    0.6265    0.6174    0.8628      0.6881
+  Classifier                                                                    
+  -----------------------------------------------------------------------------------------
+
+XGBoost achieved the highest test ROC-AUC, recall, F1-score, and average
+precision among the evaluated models in the recorded results.
+
+## Visualizations
+
+The notebooks include visualizations for: - Customer churn
+distribution - Churn by geography - Churn by gender - Churn by
+credit-card ownership - Churn by active-member status - Numerical
+feature distributions by churn status - Engineered-feature
+distributions - Training class distribution before SMOTE - Training
+class distribution after SMOTE - Confusion matrix - ROC curves -
+Precision-Recall curve - Probability threshold versus F1-score
+
+## Project Workflow
+
+``` text
+Original Dataset
+      |
+      v
+Exploratory Data Analysis
+      |
+      v
+Remove RowNumber, CustomerId, Surname
+      |
+      v
+Feature Engineering
+      |
+      v
+IQR-Based Outlier Capping
+      |
+      v
+Train-Test Split (80/20)
+      |
+      v
+Preprocessing
+  |             |
+  v             v
+One-Hot       Standard
+Encoding      Scaling
+  \             /
+   \           /
+      v       v
+     SMOTE
+      |
+      v
+Model Training + Optuna
+      |
+      v
+OOF Threshold Optimization
+      |
+      v
+OOF ROC-AUC Model Selection
+      |
+      v
+Final Test Evaluation
+      |
+      v
+XGBoost
+```
+
+## Project Files
+
+``` text
+.
+├── Churn_Modelling.csv
+├── Processed Churn_Modelling.csv
+├── EDA & Preprocessing.ipynb
+├── Preprocessing_Training_models.ipynb
+└── README.md
+```
+
+## Technologies and Libraries
+
+-   Python
+-   Pandas
+-   NumPy
+-   Matplotlib
+-   Seaborn
+-   Scikit-learn
+-   Imbalanced-learn
+-   XGBoost
+-   Optuna
+
+## Reproducibility
+
+The experiments use:
+
+``` python
+RANDOM_STATE = 42
+```
+
+The same random state is used for the train-test split, SMOTE,
+cross-validation, and model configurations where applicable.
+
+## Conclusion
+
+The project demonstrates an end-to-end machine learning workflow for
+bank customer churn prediction. After preprocessing, feature
+engineering, SMOTE-based class balancing, Optuna hyperparameter
+optimization, and threshold tuning, **XGBoost** was selected using
+training-data OOF ROC-AUC and achieved a **test ROC-AUC of 0.8640** with
+an **F1-score of 0.6382** at the optimized threshold of **0.43**.
+
+The project emphasizes evaluating the minority churn class using
+precision, recall, F1-score, ROC-AUC, and average precision rather than
+relying only on accuracy.
